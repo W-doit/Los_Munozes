@@ -11,9 +11,9 @@ import {
 interface SessionContextValue {
   canEdit: boolean
   admin: boolean
-  unlock: (pin: string) => boolean
+  unlock: (pin: string) => Promise<boolean>
   lock: () => void
-  login: (email: string, password: string) => boolean
+  login: (email: string, password: string) => Promise<boolean>
   logout: () => void
 }
 
@@ -27,8 +27,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     () => ({
       canEdit,
       admin,
-      unlock(pin) {
-        const ok = unlockEdit(pin)
+      async unlock(pin) {
+        const ok = await unlockEdit(pin)
         if (ok) setCanEdit(true)
         return ok
       },
@@ -36,8 +36,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         lockEdit()
         setCanEdit(false)
       },
-      login(email, password) {
-        const ok = loginAdmin(email, password)
+      async login(email, password) {
+        const ok = await loginAdmin(email, password)
         if (ok) setAdmin(true)
         return ok
       },

@@ -1,24 +1,24 @@
 const EDIT_KEY = 'munozes-edit'
 const ADMIN_KEY = 'munozes-admin'
 
-export function familyPin(): string {
-  return import.meta.env.VITE_FAMILY_PIN || 'Feliz2027'
-}
-
-export function adminEmail(): string {
-  return (import.meta.env.VITE_ADMIN_EMAIL || 'pilarriusm@gmail.com').toLowerCase()
-}
-
-export function adminPassword(): string {
-  return import.meta.env.VITE_ADMIN_PASSWORD || 'HariiiOm'
+async function postAuth(path: string, body: Record<string, string>): Promise<boolean> {
+  const response = await fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (!response.ok) return false
+  const data = (await response.json().catch(() => ({ ok: false }))) as { ok?: boolean }
+  return Boolean(data.ok)
 }
 
 export function isEditUnlocked(): boolean {
   return sessionStorage.getItem(EDIT_KEY) === '1'
 }
 
-export function unlockEdit(pin: string): boolean {
-  if (pin.trim() !== familyPin()) return false
+export async function unlockEdit(pin: string): Promise<boolean> {
+  const ok = await postAuth('/api/unlock-edit', { pin: pin.trim() })
+  if (!ok) return false
   sessionStorage.setItem(EDIT_KEY, '1')
   return true
 }
@@ -31,11 +31,14 @@ export function isAdmin(): boolean {
   return sessionStorage.getItem(ADMIN_KEY) === '1'
 }
 
-export function loginAdmin(email: string, password: string): boolean {
-  const ok =
-    email.trim().toLowerCase() === adminEmail() && password === adminPassword()
-  if (ok) sessionStorage.setItem(ADMIN_KEY, '1')
-  return ok
+export async function loginAdmin(email: string, password: string): Promise<boolean> {
+  const ok = await postAuth('/api/admin-login', {
+    email: email.trim(),
+    password,
+  })
+  if (!ok) return false
+  sessionStorage.setItem(ADMIN_KEY, '1')
+  return true
 }
 
 export function logoutAdmin(): void {

@@ -1,1 +1,3 @@
+/api/unlock-edit  /.netlify/functions/unlock-edit  200
+/api/admin-login  /.netlify/functions/admin-login  200
 /*    /index.html   200

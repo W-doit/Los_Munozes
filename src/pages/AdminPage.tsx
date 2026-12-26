@@ -10,14 +10,20 @@ export function AdminPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
 
-  function submit(event: FormEvent) {
+  async function submit(event: FormEvent) {
     event.preventDefault()
-    if (login(email, password)) {
-      setError('')
-      return
+    setBusy(true)
+    try {
+      if (await login(email, password)) {
+        setError('')
+        return
+      }
+      setError('Correo o contraseña incorrectos.')
+    } finally {
+      setBusy(false)
     }
-    setError('Correo o contraseña incorrectos.')
   }
 
   if (!admin) {
@@ -49,8 +55,8 @@ export function AdminPage() {
             />
           </label>
           {error ? <p className="error">{error}</p> : null}
-          <button type="submit" className="btn primary">
-            Entrar
+          <button type="submit" className="btn primary" disabled={busy}>
+            {busy ? 'Comprobando…' : 'Entrar'}
           </button>
         </form>
       </div>

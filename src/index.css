@@ -124,6 +124,21 @@ h3 {
   cursor: default;
 }
 
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.brand-logo {
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
+  box-shadow: 0 10px 24px rgba(27, 36, 48, 0.12);
+  flex-shrink: 0;
+}
+
 .topbar h1 {
   font-size: 32px;
 }

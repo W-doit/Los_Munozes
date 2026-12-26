@@ -35,9 +35,12 @@ export function TreePage() {
   return (
     <div className="app-shell">
       <header className="topbar">
-        <div>
-          <p className="eyebrow">Familia</p>
-          <h1>Los Muñozes</h1>
+        <div className="brand">
+          <img className="brand-logo" src="/logo.png" alt="" />
+          <div>
+            <p className="eyebrow">Familia</p>
+            <h1>Los Muñozes</h1>
+          </div>
         </div>
         <div className="topbar-actions">
           <div className="edit-wrap">

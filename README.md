@@ -24,9 +24,12 @@ La app usa el esquema `los_munozes`, separado de la otra aplicación del mismo p
 1. En el SQL Editor, pegad `supabase/schema.sql` y ejecutadlo.
 2. En Settings > API > Exposed schemas, añadid `los_munozes`.
 3. En Realtime, activad la tabla `los_munozes.family_state`.
-4. Copiad la URL y la clave `anon` a `.env.local`:
+4. Copiad las claves a `.env.local`. El PIN y la contraseña de admin no llevan `VITE_`, para que no entren en el JavaScript del navegador:
 
 ```
+FAMILY_PIN=cambia-este-pin
+ADMIN_EMAIL=admin@example.com
+ADMIN_PASSWORD=cambia-esta-clave
 VITE_SUPABASE_URL=https://xxxx.supabase.co
 VITE_SUPABASE_ANON_KEY=xxxx
 VITE_SUPABASE_SCHEMA=los_munozes

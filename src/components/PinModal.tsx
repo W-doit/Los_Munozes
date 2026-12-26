@@ -13,18 +13,24 @@ export function PinModal({
   const { unlock } = useSession()
   const [pin, setPin] = useState('')
   const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
 
   if (!open) return null
 
-  function submit(event: FormEvent) {
+  async function submit(event: FormEvent) {
     event.preventDefault()
-    if (unlock(pin)) {
-      setPin('')
-      setError('')
-      onSuccess()
-      return
+    setBusy(true)
+    try {
+      if (await unlock(pin)) {
+        setPin('')
+        setError('')
+        onSuccess()
+        return
+      }
+      setError('La clave familiar no es correcta.')
+    } finally {
+      setBusy(false)
     }
-    setError('La clave familiar no es correcta.')
   }
 
   return (
@@ -51,8 +57,8 @@ export function PinModal({
           <button type="button" className="btn ghost" onClick={onClose}>
             Cancelar
           </button>
-          <button type="submit" className="btn primary">
-            Entrar
+          <button type="submit" className="btn primary" disabled={busy}>
+            {busy ? 'Comprobando…' : 'Entrar'}
           </button>
         </div>
       </form>
