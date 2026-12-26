@@ -1,0 +1,417 @@
+﻿import { useMemo, useState, type FormEvent } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Avatar } from '../components/Avatar'
+import { InstallButton } from '../components/InstallButton'
+import { PhotoSheet, StorySheet } from '../components/MediaSheets'
+import { PersonForm } from '../components/PersonForm'
+import { PinModal } from '../components/PinModal'
+import { useFamily } from '../context/FamilyContext'
+import { useSession } from '../context/SessionContext'
+import { fullName, lifespan, parentKindLabel, partnerStatusLabel } from '../lib/names'
+import {
+  getPerson,
+  partnersOf,
+  photosForPerson,
+  siblingsOf,
+  storiesForPerson,
+} from '../lib/relations'
+import type { FamilyData, ParentKind, PartnerStatus } from '../types'
+
+export function PersonPage() {
+  const { id = '' } = useParams()
+  const navigate = useNavigate()
+  const { data, addPhoto, addStory, addParentLink, addPartnerLink, addSiblingLink } = useFamily()
+  const { canEdit } = useSession()
+  const person = getPerson(data, id)
+  const [tab, setTab] = useState<'fotos' | 'historias'>('fotos')
+  const [index, setIndex] = useState(0)
+  const [pinOpen, setPinOpen] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const [panel, setPanel] = useState<'none' | 'foto' | 'historia' | 'relacion'>('none')
+
+  const photos = useMemo(() => (person ? photosForPerson(data, person.id) : []), [data, person])
+  const stories = useMemo(() => (person ? storiesForPerson(data, person.id) : []), [data, person])
+
+  if (!person) {
+    return (
+      <div className="app-shell">
+        <header className="topbar">
+          <Link to="/" className="back-link">
+            ← Árbol
+          </Link>
+        </header>
+        <div className="empty-state">
+          <h2>No encontramos a esta persona</h2>
+        </div>
+      </div>
+    )
+  }
+
+  const current = photos[Math.min(index, Math.max(photos.length - 1, 0))]
+  const photoStories = current
+    ? stories.filter((story) => story.photoId === current.id)
+    : []
+
+  function requireEdit(next: () => void) {
+    if (canEdit) next()
+    else setPinOpen(true)
+  }
+
+  return (
+    <div className="app-shell person-shell">
+      <header className="topbar">
+        <button type="button" className="back-link" onClick={() => navigate('/')}>
+          ← Árbol
+        </button>
+        <div className="topbar-actions">
+          <button type="button" className="btn primary" onClick={() => requireEdit(() => setEditing(true))}>
+            Editar
+          </button>
+          <InstallButton />
+        </div>
+      </header>
+
+      <section className="person-hero">
+        <Avatar person={person} size={118} />
+        <h1>{fullName(person)}</h1>
+        <p className="lifespan">{lifespan(person) || 'Fechas por completar'}</p>
+        {person.birthPlace ? <p className="person-place">Nació en {person.birthPlace}</p> : null}
+        {person.currentPlace ? <p className="person-place">Ahora en {person.currentPlace}</p> : null}
+        {person.notes ? <p className="person-notes">{person.notes}</p> : null}
+      </section>
+
+      <section className="relation-block">
+        <ParentRow data={data} personId={person.id} />
+        <RelationRow label="Parejas" people={partnersOf(data, person.id)} />
+        <RelationRow label="Hermanos" people={siblingsOf(data, person.id)} />
+        <ChildRow data={data} personId={person.id} />
+      </section>
+
+      <div className="toggle">
+        <button
+          type="button"
+          className={tab === 'fotos' ? 'active' : ''}
+          onClick={() => setTab('fotos')}
+        >
+          Fotos
+        </button>
+        <button
+          type="button"
+          className={tab === 'historias' ? 'active' : ''}
+          onClick={() => setTab('historias')}
+        >
+          Historias
+        </button>
+      </div>
+
+      {tab === 'fotos' ? (
+        <section className="media-section">
+          {photos.length === 0 ? (
+            <p className="muted center">Todavía no hay fotos.</p>
+          ) : (
+            <>
+              <div className="carousel">
+                <button
+                  type="button"
+                  className="carousel-nav"
+                  onClick={() => setIndex((value) => (value - 1 + photos.length) % photos.length)}
+                >
+                  ‹
+                </button>
+                <figure>
+                  <img src={current.url} alt={current.caption || fullName(person)} />
+                  <figcaption>
+                    <strong>{current.caption || 'Sin título'}</strong>
+                    {current.notes ? <p>{current.notes}</p> : null}
+                    {photoStories.map((story) => (
+                      <p key={story.id} className="photo-story">
+                        {story.body}
+                      </p>
+                    ))}
+                    {current.personId !== person.id ? (
+                      <span className="pill">Compartida</span>
+                    ) : null}
+                  </figcaption>
+                </figure>
+                <button
+                  type="button"
+                  className="carousel-nav"
+                  onClick={() => setIndex((value) => (value + 1) % photos.length)}
+                >
+                  ›
+                </button>
+              </div>
+              <div className="thumbs">
+                {photos.map((photo, photoIndex) => (
+                  <button
+                    key={photo.id}
+                    type="button"
+                    className={photoIndex === index ? 'active' : ''}
+                    onClick={() => setIndex(photoIndex)}
+                  >
+                    <img src={photo.url} alt="" />
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </section>
+      ) : (
+        <section className="story-list">
+          {stories.length === 0 ? (
+            <p className="muted center">Todavía no hay historias.</p>
+          ) : (
+            stories.map((story) => (
+              <article key={story.id} className="story-card">
+                <h3>{story.title}</h3>
+                <p>{story.body}</p>
+                {story.personId !== person.id ? <span className="pill">Compartida</span> : null}
+              </article>
+            ))
+          )}
+        </section>
+      )}
+
+      {canEdit ? (
+        <div className="edit-dock">
+          <button type="button" className="btn ghost" onClick={() => setPanel('foto')}>
+            Foto
+          </button>
+          <button type="button" className="btn ghost" onClick={() => setPanel('historia')}>
+            Historia
+          </button>
+          <button type="button" className="btn ghost" onClick={() => setPanel('relacion')}>
+            Relación
+          </button>
+        </div>
+      ) : null}
+
+      {editing ? (
+        <div className="sheet-backdrop" onClick={() => setEditing(false)}>
+          <div className="sheet" onClick={(event) => event.stopPropagation()}>
+            <h2>Editar persona</h2>
+            <PersonForm person={person} onCancel={() => setEditing(false)} onSaved={() => setEditing(false)} />
+          </div>
+        </div>
+      ) : null}
+
+      {panel === 'foto' ? (
+        <PhotoSheet
+          people={data.people}
+          initialPersonIds={[person.id]}
+          onClose={() => setPanel('none')}
+          onSave={addPhoto}
+        />
+      ) : null}
+      {panel === 'historia' ? (
+        <StorySheet
+          people={data.people}
+          photos={photos}
+          initialPersonIds={[person.id]}
+          onClose={() => setPanel('none')}
+          onSave={addStory}
+        />
+      ) : null}
+      {panel === 'relacion' ? (
+        <RelationSheet
+          personId={person.id}
+          people={data.people.filter((item) => item.id !== person.id)}
+          parentLinks={data.parentLinks.filter((link) => link.childId === person.id)}
+          partnerLinks={data.partnerLinks.filter(
+            (link) => link.personAId === person.id || link.personBId === person.id,
+          )}
+          onClose={() => setPanel('none')}
+          onParent={addParentLink}
+          onPartner={addPartnerLink}
+          onSibling={addSiblingLink}
+        />
+      ) : null}
+
+      <PinModal open={pinOpen} onClose={() => setPinOpen(false)} onSuccess={() => setPinOpen(false)} />
+    </div>
+  )
+}
+
+function RelationRow({
+  label,
+  people,
+}: {
+  label: string
+  people: { id: string; firstName: string; lastName: string }[]
+}) {
+  if (!people.length) return null
+  return (
+    <div className="relation-row">
+      <span>{label}</span>
+      <div>
+        {people.map((item) => (
+          <Link key={item.id} to={`/persona/${item.id}`}>
+            {item.firstName} {item.lastName}
+          </Link>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function ParentRow({
+  data,
+  personId,
+}: {
+  data: FamilyData
+  personId: string
+}) {
+  const links = data.parentLinks.filter((link) => link.childId === personId)
+  if (!links.length) return null
+  return (
+    <div className="relation-row">
+      <span>Padres</span>
+      <div>
+        {links.map((link) => {
+          const parent = data.people.find((item) => item.id === link.parentId)
+          if (!parent) return null
+          return (
+            <Link key={link.parentId} to={`/persona/${parent.id}`}>
+              {parent.firstName} {parent.lastName}
+              {link.kind !== 'biological' ? ` · ${parentKindLabel(link.kind)}` : ''}
+            </Link>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+function ChildRow({
+  data,
+  personId,
+}: {
+  data: FamilyData
+  personId: string
+}) {
+  const links = data.parentLinks.filter((link) => link.parentId === personId)
+  if (!links.length) return null
+  return (
+    <div className="relation-row">
+      <span>Hijos</span>
+      <div>
+        {links.map((link) => {
+          const child = data.people.find((item) => item.id === link.childId)
+          if (!child) return null
+          return (
+            <Link key={link.childId} to={`/persona/${child.id}`}>
+              {child.firstName} {child.lastName}
+              {link.kind !== 'biological' ? ` · ${parentKindLabel(link.kind)}` : ''}
+            </Link>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+function RelationSheet({
+  personId,
+  people,
+  parentLinks,
+  partnerLinks,
+  onClose,
+  onParent,
+  onPartner,
+  onSibling,
+}: {
+  personId: string
+  people: { id: string; firstName: string; lastName: string }[]
+  parentLinks: { kind: ParentKind; parentId: string }[]
+  partnerLinks: { status: PartnerStatus }[]
+  onClose: () => void
+  onParent: (parentId: string, childId: string, kind: ParentKind) => Promise<void>
+  onPartner: (a: string, b: string, status: PartnerStatus) => Promise<void>
+  onSibling: (a: string, b: string) => Promise<void>
+}) {
+  const [otherId, setOtherId] = useState(people[0]?.id ?? '')
+  const [role, setRole] = useState<'padre' | 'hijo' | 'pareja' | 'hermano'>('padre')
+  const [kind, setKind] = useState<ParentKind>('biological')
+  const [status, setStatus] = useState<PartnerStatus>('married')
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    if (!otherId) return
+    if (role === 'padre') await onParent(otherId, personId, kind)
+    if (role === 'hijo') await onParent(personId, otherId, kind)
+    if (role === 'pareja') await onPartner(personId, otherId, status)
+    if (role === 'hermano') await onSibling(personId, otherId)
+    onClose()
+  }
+
+  return (
+    <div className="sheet-backdrop" onClick={onClose}>
+      <form className="sheet" onClick={(event) => event.stopPropagation()} onSubmit={submit}>
+        <h2>Nueva relación</h2>
+        {people.length === 0 ? (
+          <p className="muted">Primero añadid a otra persona en el árbol.</p>
+        ) : (
+          <>
+            <label>
+              Persona
+              <select value={otherId} onChange={(event) => setOtherId(event.target.value)}>
+                {people.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.firstName} {item.lastName}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Relación
+              <select
+                value={role}
+                onChange={(event) => setRole(event.target.value as typeof role)}
+              >
+                <option value="padre">Es padre o madre de esta persona</option>
+                <option value="hijo">Es hijo o hija de esta persona</option>
+                <option value="pareja">Es pareja</option>
+                <option value="hermano">Es hermano o hermana</option>
+              </select>
+            </label>
+            {role === 'padre' || role === 'hijo' ? (
+              <label>
+                Tipo
+                <select value={kind} onChange={(event) => setKind(event.target.value as ParentKind)}>
+                  <option value="biological">{parentKindLabel('biological')}</option>
+                  <option value="adoptive">{parentKindLabel('adoptive')}</option>
+                  <option value="step">{parentKindLabel('step')}</option>
+                </select>
+              </label>
+            ) : null}
+            {role === 'pareja' ? (
+              <label>
+                Estado
+                <select
+                  value={status}
+                  onChange={(event) => setStatus(event.target.value as PartnerStatus)}
+                >
+                  <option value="married">{partnerStatusLabel('married')}</option>
+                  <option value="partner">{partnerStatusLabel('partner')}</option>
+                  <option value="divorced">{partnerStatusLabel('divorced')}</option>
+                  <option value="separated">{partnerStatusLabel('separated')}</option>
+                </select>
+              </label>
+            ) : null}
+            {parentLinks.length || partnerLinks.length ? (
+              <p className="muted">Las relaciones actuales se ven en la ficha.</p>
+            ) : null}
+          </>
+        )}
+        <div className="modal-actions">
+          <button type="button" className="btn ghost" onClick={onClose}>
+            Cancelar
+          </button>
+          <button type="submit" className="btn primary" disabled={!people.length}>
+            Guardar relación
+          </button>
+        </div>
+      </form>
+    </div>
+  )
+}
