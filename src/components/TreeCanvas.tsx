@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent, type WheelEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent, type WheelEvent } from 'react'
 import { AVATAR, layoutFamily, NODE_H, NODE_W } from '../lib/layout'
 import { lifespan } from '../lib/names'
 import type { FamilyData } from '../types'
@@ -17,18 +17,28 @@ export function TreeCanvas({
   const [offset, setOffset] = useState({ x: 24, y: 24 })
   const drag = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null)
 
-  useEffect(() => {
+  const fitTree = useCallback(() => {
     const viewport = viewportRef.current
     if (!viewport || layout.nodes.length === 0) return
-    const nextScale = viewport.clientWidth < 700 ? 0.72 : 0.86
+    const pad = 28
+    const availW = Math.max(1, viewport.clientWidth - pad * 2)
+    const availH = Math.max(1, viewport.clientHeight - pad * 2)
+    const nextScale = Math.min(1, availW / layout.width, availH / layout.height)
     setScale(nextScale)
-    const focus =
-      layout.nodes.find((node) => node.person.id === 'pilar-rius') ?? layout.nodes[0]
     setOffset({
-      x: viewport.clientWidth / 2 - (focus.x + NODE_W / 2) * nextScale,
-      y: viewport.clientHeight * 0.38 - (focus.y + NODE_H / 2) * nextScale,
+      x: (viewport.clientWidth - layout.width * nextScale) / 2,
+      y: (viewport.clientHeight - layout.height * nextScale) / 2,
     })
   }, [layout.height, layout.nodes.length, layout.width])
+
+  useEffect(() => {
+    const viewport = viewportRef.current
+    if (!viewport) return
+    fitTree()
+    const observer = new ResizeObserver(() => fitTree())
+    observer.observe(viewport)
+    return () => observer.disconnect()
+  }, [fitTree])
 
   function onPointerDown(event: PointerEvent<HTMLDivElement>) {
     if ((event.target as HTMLElement).closest('button')) return
@@ -50,7 +60,7 @@ export function TreeCanvas({
 
   function onWheel(event: WheelEvent<HTMLDivElement>) {
     event.preventDefault()
-    const next = Math.min(1.8, Math.max(0.22, scale + (event.deltaY > 0 ? -0.08 : 0.08)))
+    const next = Math.min(1.8, Math.max(0.12, scale + (event.deltaY > 0 ? -0.08 : 0.08)))
     setScale(next)
   }
 
@@ -67,8 +77,11 @@ export function TreeCanvas({
         <button type="button" onClick={() => setScale((value) => Math.min(1.8, value + 0.12))}>
           +
         </button>
-        <button type="button" onClick={() => setScale((value) => Math.max(0.22, value - 0.12))}>
+        <button type="button" onClick={() => setScale((value) => Math.max(0.12, value - 0.12))}>
           −
+        </button>
+        <button type="button" onClick={fitTree} aria-label="Ver todo el árbol">
+          ⤢
         </button>
       </div>
       <div
