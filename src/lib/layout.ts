@@ -23,8 +23,16 @@ export interface TreeLink {
   my?: number
 }
 
+export interface UnknownParent {
+  id: string
+  x: number
+  y: number
+  childIds: string[]
+}
+
 export interface TreeLayout {
   nodes: LaidOutPerson[]
+  placeholders: UnknownParent[]
   links: TreeLink[]
   width: number
   height: number
@@ -37,7 +45,7 @@ const PAD_Y = 72
 
 export function layoutFamily(data: FamilyData): TreeLayout {
   if (data.people.length === 0) {
-    return { nodes: [], links: [], width: 800, height: 600 }
+    return { nodes: [], placeholders: [], links: [], width: 800, height: 600 }
   }
 
   const generations = assignGenerations(data)
@@ -72,21 +80,188 @@ export function layoutFamily(data: FamilyData): TreeLayout {
   centerParentsOverChildren(data, positions)
   resolveClusterOverlaps(data, positions)
 
+  const placeholders = placeUnknownParents(data, positions)
   const nodes: LaidOutPerson[] = data.people.map((person) => {
     const pos = positions.get(person.id) ?? { x: PAD_X, y: PAD_Y, generation: 0 }
     return { person, ...pos }
   })
 
-  const links = buildLinks(data, positions)
-  const maxX = Math.max(...nodes.map((node) => node.x), 0) + NODE_W + PAD_X
-  const maxY = Math.max(...nodes.map((node) => node.y), 0) + NODE_H + PAD_Y
+  const links = [...buildLinks(data, positions), ...buildUnknownParentLinks(placeholders, positions)]
+  const maxX = Math.max(
+    ...nodes.map((node) => node.x),
+    ...placeholders.map((node) => node.x),
+    0,
+  ) + NODE_W + PAD_X
+  const maxY = Math.max(
+    ...nodes.map((node) => node.y),
+    ...placeholders.map((node) => node.y),
+    0,
+  ) + NODE_H + PAD_Y
 
   return {
     nodes,
+    placeholders,
     links,
     width: Math.max(maxX, 720),
     height: Math.max(maxY, 560),
   }
+}
+
+function parentIdsOf(data: FamilyData, personId: string): string[] {
+  return [...new Set(data.parentLinks.filter((link) => link.childId === personId).map((link) => link.parentId))]
+}
+
+function unknownParentGroups(data: FamilyData): { key: string; childIds: string[]; parentIds: string[] }[] {
+  const groups = new Map<string, { childIds: string[]; parentIds: string[] }>()
+
+  for (const person of data.people) {
+    const parentIds = parentIdsOf(data, person.id).sort()
+    if (parentIds.length >= 2) continue
+    const key = parentIds.length
+      ? `parents:${parentIds.join(',')}`
+      : `solo:${[person.id, ...siblingsOf(data, person.id).map((sibling) => sibling.id)].sort().join(',')}`
+    const group = groups.get(key) ?? { childIds: [], parentIds }
+    if (!group.childIds.includes(person.id)) group.childIds.push(person.id)
+    groups.set(key, group)
+  }
+
+  return [...groups.entries()].map(([key, group]) => ({ key, ...group }))
+}
+
+function placeUnknownParents(
+  data: FamilyData,
+  positions: Map<string, { x: number; y: number; generation: number }>,
+): UnknownParent[] {
+  const placeholders: UnknownParent[] = []
+
+  for (const group of unknownParentGroups(data)) {
+    const childPos = group.childIds
+      .map((id) => positions.get(id))
+      .filter((pos): pos is { x: number; y: number; generation: number } => Boolean(pos))
+    if (!childPos.length) continue
+
+    const knownParent = group.parentIds[0] ? positions.get(group.parentIds[0]) : undefined
+    const childMid =
+      childPos.reduce((sum, pos) => sum + pos.x + NODE_W / 2, 0) / childPos.length
+    const x = knownParent ? knownParent.x + NODE_W + H_GAP : childMid - NODE_W / 2
+    const y = knownParent ? knownParent.y : Math.min(...childPos.map((pos) => pos.y)) - NODE_H - V_GAP
+    placeholders.push({
+      id: `unknown-${group.key}`,
+      x,
+      y,
+      childIds: group.childIds,
+    })
+  }
+
+  resolveUnknownParentOverlaps(data, positions, placeholders)
+
+  const minX = Math.min(
+    ...[...positions.values()].map((pos) => pos.x),
+    ...placeholders.map((node) => node.x),
+    PAD_X,
+  )
+  const minY = Math.min(
+    ...[...positions.values()].map((pos) => pos.y),
+    ...placeholders.map((node) => node.y),
+    PAD_Y,
+  )
+  const shiftX = Math.max(0, PAD_X - minX)
+  const shiftY = Math.max(0, PAD_Y - minY)
+  if (shiftX || shiftY) {
+    for (const pos of positions.values()) {
+      pos.x += shiftX
+      pos.y += shiftY
+    }
+    for (const node of placeholders) {
+      node.x += shiftX
+      node.y += shiftY
+    }
+  }
+
+  return placeholders
+}
+
+function resolveUnknownParentOverlaps(
+  data: FamilyData,
+  positions: Map<string, { x: number; y: number; generation: number }>,
+  placeholders: UnknownParent[],
+) {
+  const rowKey = (y: number) => Math.round(y)
+  const occupied = new Map<number, { start: number; end: number }[]>()
+
+  const addRange = (y: number, start: number, end: number) => {
+    const key = rowKey(y)
+    const list = occupied.get(key) ?? []
+    list.push({ start, end })
+    occupied.set(key, list)
+  }
+
+  const overlaps = (y: number, x: number) => {
+    const list = occupied.get(rowKey(y)) ?? []
+    return list.some((range) => x < range.end + H_GAP && x + NODE_W + H_GAP > range.start)
+  }
+
+  for (const [id, pos] of positions) {
+    addRange(pos.y, pos.x, pos.x + NODE_W)
+    for (const partner of partnersOf(data, id)) {
+      const other = positions.get(partner.id)
+      if (!other || Math.abs(other.y - pos.y) > 8 || other.x < pos.x) continue
+      addRange(pos.y, pos.x, other.x + NODE_W)
+    }
+  }
+
+  const ordered = [...placeholders].sort((a, b) => a.y - b.y || a.x - b.x)
+  for (const placeholder of ordered) {
+    let nextX = placeholder.x
+    if (overlaps(placeholder.y, nextX)) {
+      let found = false
+      for (let delta = 4; delta < 4000; delta += 4) {
+        const right = placeholder.x + delta
+        const left = placeholder.x - delta
+        if (!overlaps(placeholder.y, right)) {
+          nextX = right
+          found = true
+          break
+        }
+        if (!overlaps(placeholder.y, left)) {
+          nextX = left
+          found = true
+          break
+        }
+      }
+      if (!found) nextX = placeholder.x
+    }
+    placeholder.x = nextX
+    addRange(placeholder.y, placeholder.x, placeholder.x + NODE_W)
+  }
+}
+
+function buildUnknownParentLinks(
+  placeholders: UnknownParent[],
+  positions: Map<string, { x: number; y: number }>,
+): TreeLink[] {
+  const links: TreeLink[] = []
+  for (const placeholder of placeholders) {
+    const originX = placeholder.x + NODE_W / 2
+    const originY = placeholder.y + AVATAR + 8
+    for (const childId of placeholder.childIds) {
+      const child = positions.get(childId)
+      if (!child) continue
+      const childX = child.x + NODE_W / 2
+      const childY = child.y
+      links.push({
+        id: `unknown-descent-${placeholder.id}-${childId}`,
+        kind: 'descent',
+        x1: originX,
+        y1: originY,
+        x2: childX,
+        y2: childY,
+        mx: originX,
+        my: originY + (childY - originY) / 2,
+      })
+    }
+  }
+  return links
 }
 
 function assignGenerations(data: FamilyData): Map<string, number> {

@@ -262,7 +262,8 @@ function ParentRow({
   personId: string
 }) {
   const links = data.parentLinks.filter((link) => link.childId === personId)
-  if (!links.length) return null
+  const missing = Math.max(0, 2 - links.length)
+  if (!links.length && missing === 0) return null
   return (
     <div className="relation-row">
       <span>Padres</span>
@@ -277,6 +278,11 @@ function ParentRow({
             </Link>
           )
         })}
+        {missing > 0 ? (
+          <span className="unknown-parent-label" title="Padres por completar">
+            ?
+          </span>
+        ) : null}
       </div>
     </div>
   )

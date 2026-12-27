@@ -100,10 +100,15 @@ export function TreeCanvas({
     const cluster = layout.nodes.filter(
       (node) => anchorIds.has(node.person.id) || childIds.has(node.person.id),
     )
-    const minX = Math.min(...cluster.map((node) => node.x))
-    const maxX = Math.max(...cluster.map((node) => node.x)) + NODE_W
-    const minY = Math.min(...cluster.map((node) => node.y))
-    const maxY = Math.max(...cluster.map((node) => node.y)) + NODE_H
+    const clusterPlaceholders = layout.placeholders.filter((node) =>
+      node.childIds.some((id) => anchorIds.has(id) || childIds.has(id)),
+    )
+    const minX = Math.min(...cluster.map((node) => node.x), ...clusterPlaceholders.map((node) => node.x))
+    const maxX =
+      Math.max(...cluster.map((node) => node.x), ...clusterPlaceholders.map((node) => node.x)) + NODE_W
+    const minY = Math.min(...cluster.map((node) => node.y), ...clusterPlaceholders.map((node) => node.y))
+    const maxY =
+      Math.max(...cluster.map((node) => node.y), ...clusterPlaceholders.map((node) => node.y)) + NODE_H
     const pad = 36
     const fit = Math.min(
       (viewport.clientWidth - pad * 2) / Math.max(1, maxX - minX),
@@ -117,7 +122,7 @@ export function TreeCanvas({
       viewport.clientWidth / 2 - centerX * nextScale,
       viewport.clientHeight / 2 - centerY * nextScale,
     )
-  }, [commit, data.parentLinks, fitTree, layout.nodes])
+  }, [commit, data.parentLinks, fitTree, layout.nodes, layout.placeholders])
 
   const frameTree = useCallback(() => {
     const viewport = viewportRef.current
@@ -347,6 +352,18 @@ export function TreeCanvas({
             )
           })}
         </svg>
+        {layout.placeholders.map((node) => (
+          <div
+            key={node.id}
+            className="tree-node unknown-parent"
+            style={{ left: node.x, top: node.y, width: NODE_W, height: NODE_H }}
+            aria-label="Padres desconocidos"
+          >
+            <span className="unknown-mark">?</span>
+            <strong>Por completar</strong>
+            <span>Padres</span>
+          </div>
+        ))}
         {layout.nodes.map((node) => (
           <button
             key={node.person.id}
