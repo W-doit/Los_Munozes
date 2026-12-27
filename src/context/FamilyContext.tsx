@@ -105,9 +105,33 @@ export function FamilyProvider({ children }: { children: ReactNode }) {
       setData(family)
       void saveLocalFamily(family)
     })
+
+    async function refreshRemote() {
+      if (!isSupabaseConfigured || document.visibilityState !== 'visible') return
+      try {
+        const remote = await loadRemoteFamily()
+        if (!active || !remote || remote.people.length === 0) return
+        setData(remote)
+        await saveLocalFamily(remote)
+        setSyncLabel('Nube')
+      } catch {
+        // Keep the last family copy if the phone wakes up without network.
+      }
+    }
+
+    const onResume = () => {
+      void refreshRemote()
+    }
+    document.addEventListener('visibilitychange', onResume)
+    window.addEventListener('focus', onResume)
+    window.addEventListener('pageshow', onResume)
+
     return () => {
       active = false
       unsubscribe()
+      document.removeEventListener('visibilitychange', onResume)
+      window.removeEventListener('focus', onResume)
+      window.removeEventListener('pageshow', onResume)
     }
   }, [])
 

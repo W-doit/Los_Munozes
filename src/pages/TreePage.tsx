@@ -8,10 +8,8 @@ import { PinModal } from '../components/PinModal'
 import { TreeCanvas } from '../components/TreeCanvas'
 import { useFamily } from '../context/FamilyContext'
 import { useSession } from '../context/SessionContext'
-import { fullName } from '../lib/names'
-import { getPerson } from '../lib/relations'
 
-type EditAction = 'menu' | 'add-person' | 'edit-person' | 'photo' | 'story' | null
+type EditAction = 'menu' | 'add-person' | 'photo' | 'story' | null
 
 export function TreePage() {
   const navigate = useNavigate()
@@ -19,7 +17,6 @@ export function TreePage() {
   const { canEdit } = useSession()
   const [pinOpen, setPinOpen] = useState(false)
   const [action, setAction] = useState<EditAction>(null)
-  const [editPersonId, setEditPersonId] = useState('')
   const [view, setView] = useState<'tree' | 'map'>('tree')
 
   function requestEdit() {
@@ -29,8 +26,6 @@ export function TreePage() {
     }
     setPinOpen(true)
   }
-
-  const editingPerson = editPersonId ? getPerson(data, editPersonId) : undefined
 
   return (
     <div className="app-shell">
@@ -53,13 +48,6 @@ export function TreePage() {
               <div className="edit-menu">
                 <button type="button" onClick={() => setAction('add-person')}>
                   Añadir persona
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAction('edit-person')}
-                  disabled={data.people.length === 0}
-                >
-                  Editar persona
                 </button>
                 <button
                   type="button"
@@ -128,36 +116,6 @@ export function TreePage() {
                 navigate(`/persona/${person.id}`)
               }}
             />
-          </div>
-        </div>
-      ) : null}
-
-      {action === 'edit-person' ? (
-        <div className="sheet-backdrop" onClick={() => setAction(null)}>
-          <div className="sheet" onClick={(event) => event.stopPropagation()}>
-            <h2>Editar persona</h2>
-            <label>
-              Persona
-              <select
-                value={editPersonId}
-                onChange={(event) => setEditPersonId(event.target.value)}
-              >
-                <option value="">Elegid una persona</option>
-                {data.people.map((person) => (
-                  <option key={person.id} value={person.id}>
-                    {fullName(person)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {editingPerson ? (
-              <PersonForm
-                key={editingPerson.id}
-                person={editingPerson}
-                onCancel={() => setAction(null)}
-                onSaved={() => setAction(null)}
-              />
-            ) : null}
           </div>
         </div>
       ) : null}
