@@ -235,6 +235,14 @@ h3 {
     );
   box-shadow: var(--shadow);
   touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.tree-stage,
+.tree-links,
+.tree-node {
+  touch-action: none;
 }
 
 .tree-stage {
@@ -282,6 +290,9 @@ h3 {
   cursor: pointer;
   color: inherit;
   padding: 0;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .tree-node strong {
