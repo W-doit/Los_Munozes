@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react'
@@ -16,9 +17,11 @@ import {
   subscribeRemoteFamily,
 } from '../lib/supabase'
 import { seedFamily } from '../data/seedFamily'
+import { wouldCreateCycle } from '../lib/relations'
 import {
   emptyFamily,
   type FamilyData,
+  type NodePosition,
   type ParentKind,
   type PartnerStatus,
   type Person,
@@ -38,30 +41,42 @@ interface FamilyContextValue {
     status: PartnerStatus,
   ) => Promise<void>
   addSiblingLink: (personAId: string, personBId: string) => Promise<void>
+  updateParentLink: (id: string, kind: ParentKind) => Promise<void>
+  updatePartnerLink: (id: string, status: PartnerStatus) => Promise<void>
+  deleteParentLink: (id: string) => Promise<void>
+  deletePartnerLink: (id: string) => Promise<void>
+  deleteSiblingLink: (id: string) => Promise<void>
   addPhoto: (photo: Omit<Photo, 'id' | 'createdAt'>) => Promise<void>
   addStory: (story: Omit<Story, 'id' | 'createdAt'>) => Promise<void>
   deletePerson: (id: string) => Promise<void>
   deletePhoto: (id: string) => Promise<void>
   deleteStory: (id: string) => Promise<void>
+  saveNodePositions: (positions: Record<string, NodePosition>) => Promise<void>
 }
 
 const FamilyContext = createContext<FamilyContextValue | null>(null)
 
 export function FamilyProvider({ children }: { children: ReactNode }) {
   const [data, setData] = useState<FamilyData>(emptyFamily())
+  const dataRef = useRef(data)
   const [loading, setLoading] = useState(true)
   const [syncLabel, setSyncLabel] = useState(
     isSupabaseConfigured ? 'Nube' : 'En este dispositivo',
   )
 
-  const persist = useCallback(async (next: FamilyData) => {
+  const applyData = useCallback((next: FamilyData) => {
+    dataRef.current = next
     setData(next)
+  }, [])
+
+  const persist = useCallback(async (next: FamilyData) => {
+    applyData(next)
     await saveLocalFamily(next)
     if (isSupabaseConfigured) {
       await saveRemoteFamily(next)
       setSyncLabel('Nube')
     }
-  }, [])
+  }, [applyData])
 
   useEffect(() => {
     let active = true
@@ -74,26 +89,26 @@ export function FamilyProvider({ children }: { children: ReactNode }) {
         if (isSupabaseConfigured) {
           const remote = await loadRemoteFamily()
           if (remote && remote.people.length > 0) {
-            if (active) setData(remote)
+            if (active) applyData(remote)
             await saveLocalFamily(remote)
             setSyncLabel('Nube')
             return
           }
           await saveRemoteFamily(localOrSeed)
-          if (active) setData(localOrSeed)
+          if (active) applyData(localOrSeed)
           setSyncLabel('Nube')
           return
         }
 
-        if (active) setData(localOrSeed)
+        if (active) applyData(localOrSeed)
       } catch {
         const local = await loadLocalFamily()
         if (local.people.length === 0) {
           const seeded = seedFamily()
           await saveLocalFamily(seeded)
-          if (active) setData(seeded)
+          if (active) applyData(seeded)
         } else if (active) {
-          setData(local)
+          applyData(local)
         }
         if (active) setSyncLabel('Sin conexión · copia local')
       } finally {
@@ -102,7 +117,7 @@ export function FamilyProvider({ children }: { children: ReactNode }) {
     }
     void boot()
     const unsubscribe = subscribeRemoteFamily((family) => {
-      setData(family)
+      applyData(family)
       void saveLocalFamily(family)
     })
 
@@ -111,7 +126,7 @@ export function FamilyProvider({ children }: { children: ReactNode }) {
       try {
         const remote = await loadRemoteFamily()
         if (!active || !remote || remote.people.length === 0) return
-        setData(remote)
+        applyData(remote)
         await saveLocalFamily(remote)
         setSyncLabel('Nube')
       } catch {
@@ -133,7 +148,7 @@ export function FamilyProvider({ children }: { children: ReactNode }) {
       window.removeEventListener('focus', onResume)
       window.removeEventListener('pageshow', onResume)
     }
-  }, [])
+  }, [applyData])
 
   const value = useMemo<FamilyContextValue>(
     () => ({
@@ -141,6 +156,7 @@ export function FamilyProvider({ children }: { children: ReactNode }) {
       loading,
       syncLabel,
       async savePerson(input) {
+        const data = dataRef.current
         const stamp = nowIso()
         const existing = input.id ? data.people.find((person) => person.id === input.id) : undefined
         const person: Person = {
@@ -167,6 +183,7 @@ export function FamilyProvider({ children }: { children: ReactNode }) {
         return person
       },
       async addParentLink(parentId, childId, kind) {
+        const data = dataRef.current
         if (parentId === childId) return
         const existing = data.parentLinks.find(
           (link) => link.parentId === parentId && link.childId === childId,
@@ -187,13 +204,23 @@ export function FamilyProvider({ children }: { children: ReactNode }) {
         })
       },
       async addPartnerLink(personAId, personBId, status) {
+        const data = dataRef.current
         if (personAId === personBId) return
-        const exists = data.partnerLinks.some(
+        const existing = data.partnerLinks.find(
           (link) =>
             (link.personAId === personAId && link.personBId === personBId) ||
             (link.personAId === personBId && link.personBId === personAId),
         )
-        if (exists) return
+        if (existing) {
+          if (existing.status === status) return
+          await persist({
+            ...data,
+            partnerLinks: data.partnerLinks.map((link) =>
+              link.id === existing.id ? { ...link, status } : link,
+            ),
+          })
+          return
+        }
         await persist({
           ...data,
           partnerLinks: [
@@ -210,19 +237,61 @@ export function FamilyProvider({ children }: { children: ReactNode }) {
         })
       },
       async addSiblingLink(personAId, personBId) {
+        const data = dataRef.current
         if (personAId === personBId) return
         const exists = data.siblingLinks.some(
           (link) =>
             (link.personAId === personAId && link.personBId === personBId) ||
             (link.personAId === personBId && link.personBId === personAId),
         )
-        if (exists) return
+        const siblingLinks = exists
+          ? data.siblingLinks
+          : [...data.siblingLinks, { id: createId(), personAId, personBId }]
+        const parentLinks = inheritSiblingParents(data, personAId, personBId)
+        if (exists && parentLinks.length === data.parentLinks.length) return
         await persist({
           ...data,
-          siblingLinks: [...data.siblingLinks, { id: createId(), personAId, personBId }],
+          siblingLinks,
+          parentLinks,
+        })
+      },
+      async updateParentLink(id, kind) {
+        const data = dataRef.current
+        await persist({
+          ...data,
+          parentLinks: data.parentLinks.map((link) => (link.id === id ? { ...link, kind } : link)),
+        })
+      },
+      async updatePartnerLink(id, status) {
+        const data = dataRef.current
+        await persist({
+          ...data,
+          partnerLinks: data.partnerLinks.map((link) => (link.id === id ? { ...link, status } : link)),
+        })
+      },
+      async deleteParentLink(id) {
+        const data = dataRef.current
+        await persist({
+          ...data,
+          parentLinks: data.parentLinks.filter((link) => link.id !== id),
+        })
+      },
+      async deletePartnerLink(id) {
+        const data = dataRef.current
+        await persist({
+          ...data,
+          partnerLinks: data.partnerLinks.filter((link) => link.id !== id),
+        })
+      },
+      async deleteSiblingLink(id) {
+        const data = dataRef.current
+        await persist({
+          ...data,
+          siblingLinks: data.siblingLinks.filter((link) => link.id !== id),
         })
       },
       async addPhoto(photo) {
+        const data = dataRef.current
         const personIds = photo.personIds?.length
           ? photo.personIds
           : [photo.personId, ...photo.sharedWith].filter(Boolean)
@@ -242,6 +311,7 @@ export function FamilyProvider({ children }: { children: ReactNode }) {
         })
       },
       async addStory(story) {
+        const data = dataRef.current
         const personIds = story.personIds?.length
           ? story.personIds
           : [story.personId, ...story.sharedWith].filter(Boolean)
@@ -260,7 +330,17 @@ export function FamilyProvider({ children }: { children: ReactNode }) {
           ],
         })
       },
+      async saveNodePositions(positions) {
+        const data = dataRef.current
+        await persist({
+          ...data,
+          nodePositions: positions,
+        })
+      },
       async deletePerson(id) {
+        const data = dataRef.current
+        const nodePositions = { ...(data.nodePositions ?? {}) }
+        delete nodePositions[id]
         await persist({
           people: data.people.filter((person) => person.id !== id),
           parentLinks: data.parentLinks.filter(
@@ -298,9 +378,11 @@ export function FamilyProvider({ children }: { children: ReactNode }) {
               }
             })
             .filter((story) => story.personIds.length > 0),
+          nodePositions,
         })
       },
       async deletePhoto(id) {
+        const data = dataRef.current
         await persist({
           ...data,
           photos: data.photos.filter((photo) => photo.id !== id),
@@ -310,6 +392,7 @@ export function FamilyProvider({ children }: { children: ReactNode }) {
         })
       },
       async deleteStory(id) {
+        const data = dataRef.current
         await persist({
           ...data,
           stories: data.stories.filter((story) => story.id !== id),
@@ -320,6 +403,26 @@ export function FamilyProvider({ children }: { children: ReactNode }) {
   )
 
   return <FamilyContext.Provider value={value}>{children}</FamilyContext.Provider>
+}
+
+function inheritSiblingParents(data: FamilyData, personAId: string, personBId: string) {
+  const parentLinks = [...data.parentLinks]
+  const copyParents = (fromId: string, toId: string) => {
+    for (const link of data.parentLinks.filter((item) => item.childId === fromId)) {
+      if (link.parentId === toId) continue
+      if (parentLinks.some((item) => item.parentId === link.parentId && item.childId === toId)) continue
+      if (wouldCreateCycle({ ...data, parentLinks }, link.parentId, toId)) continue
+      parentLinks.push({
+        id: createId(),
+        parentId: link.parentId,
+        childId: toId,
+        kind: link.kind,
+      })
+    }
+  }
+  copyParents(personAId, personBId)
+  copyParents(personBId, personAId)
+  return parentLinks
 }
 
 export function useFamily() {

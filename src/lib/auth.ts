@@ -28,7 +28,12 @@ export function lockEdit(): void {
 }
 
 export function isAdmin(): boolean {
-  return sessionStorage.getItem(ADMIN_KEY) === '1'
+  if (localStorage.getItem(ADMIN_KEY) === '1') return true
+  if (sessionStorage.getItem(ADMIN_KEY) === '1') {
+    localStorage.setItem(ADMIN_KEY, '1')
+    return true
+  }
+  return false
 }
 
 export async function loginAdmin(email: string, password: string): Promise<boolean> {
@@ -37,10 +42,12 @@ export async function loginAdmin(email: string, password: string): Promise<boole
     password,
   })
   if (!ok) return false
-  sessionStorage.setItem(ADMIN_KEY, '1')
+  localStorage.setItem(ADMIN_KEY, '1')
+  sessionStorage.removeItem(ADMIN_KEY)
   return true
 }
 
 export function logoutAdmin(): void {
+  localStorage.removeItem(ADMIN_KEY)
   sessionStorage.removeItem(ADMIN_KEY)
 }

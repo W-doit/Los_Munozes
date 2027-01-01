@@ -63,6 +63,11 @@ export interface Story {
   createdAt: string
 }
 
+export interface NodePosition {
+  x: number
+  y: number
+}
+
 export interface FamilyData {
   people: Person[]
   parentLinks: ParentLink[]
@@ -70,6 +75,7 @@ export interface FamilyData {
   siblingLinks: SiblingLink[]
   photos: Photo[]
   stories: Story[]
+  nodePositions?: Record<string, NodePosition>
 }
 
 export const emptyFamily = (): FamilyData => ({
@@ -79,4 +85,5 @@ export const emptyFamily = (): FamilyData => ({
   siblingLinks: [],
   photos: [],
   stories: [],
+  nodePositions: {},
 })

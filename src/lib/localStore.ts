@@ -90,5 +90,6 @@ export function normalizeFamily(data: Partial<FamilyData>): FamilyData {
         photoId: story.photoId ?? null,
       }
     }),
+    nodePositions: data.nodePositions ?? {},
   }
 }

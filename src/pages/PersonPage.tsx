@@ -1,10 +1,12 @@
 ﻿import { useMemo, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
+import { AdminStatus } from '../components/AdminStatus'
 import { Avatar } from '../components/Avatar'
 import { InstallButton } from '../components/InstallButton'
 import { PhotoSheet, StorySheet } from '../components/MediaSheets'
 import { PersonForm } from '../components/PersonForm'
 import { PinModal } from '../components/PinModal'
+import { RelationEditor, type RelationEditTarget } from '../components/RelationEditor'
 import { useFamily } from '../context/FamilyContext'
 import { useSession } from '../context/SessionContext'
 import { fullName, lifespan, parentKindLabel, partnerStatusLabel } from '../lib/names'
@@ -28,6 +30,7 @@ export function PersonPage() {
   const [pinOpen, setPinOpen] = useState(false)
   const [editing, setEditing] = useState(false)
   const [panel, setPanel] = useState<'none' | 'foto' | 'historia' | 'relacion'>('none')
+  const [editingRelation, setEditingRelation] = useState<RelationEditTarget | null>(null)
 
   const photos = useMemo(() => (person ? photosForPerson(data, person.id) : []), [data, person])
   const stories = useMemo(() => (person ? storiesForPerson(data, person.id) : []), [data, person])
@@ -71,6 +74,12 @@ export function PersonPage() {
         </div>
       </header>
 
+      {canEdit ? (
+        <div className="status-row">
+          <AdminStatus />
+        </div>
+      ) : null}
+
       <section className="person-hero">
         <Avatar person={person} size={118} />
         <h1>{fullName(person)}</h1>
@@ -81,10 +90,39 @@ export function PersonPage() {
       </section>
 
       <section className="relation-block">
-        <ParentRow data={data} personId={person.id} />
-        <RelationRow label="Parejas" people={partnersOf(data, person.id)} />
-        <RelationRow label="Hermanos" people={siblingsOf(data, person.id)} />
-        <ChildRow data={data} personId={person.id} />
+        <ParentRow
+          data={data}
+          personId={person.id}
+          canEdit={canEdit}
+          onEdit={setEditingRelation}
+        />
+        <RelationRow
+          label="Parejas"
+          people={partnersOf(data, person.id)}
+          canEdit={canEdit}
+          onEdit={(otherId) => {
+            const link = data.partnerLinks.find(
+              (item) =>
+                (item.personAId === person.id && item.personBId === otherId) ||
+                (item.personBId === person.id && item.personAId === otherId),
+            )
+            if (link) setEditingRelation({ type: 'partner', linkId: link.id })
+          }}
+        />
+        <RelationRow
+          label="Hermanos"
+          people={siblingsOf(data, person.id)}
+          canEdit={canEdit}
+          onEdit={(otherId) =>
+            setEditingRelation({ type: 'sibling', personAId: person.id, personBId: otherId })
+          }
+        />
+        <ChildRow
+          data={data}
+          personId={person.id}
+          canEdit={canEdit}
+          onEdit={setEditingRelation}
+        />
       </section>
 
       <div className="toggle">
@@ -227,27 +265,68 @@ export function PersonPage() {
         />
       ) : null}
 
+      {editingRelation ? (
+        <RelationEditor
+          key={JSON.stringify(editingRelation)}
+          target={editingRelation}
+          onClose={() => setEditingRelation(null)}
+        />
+      ) : null}
+
       <PinModal open={pinOpen} onClose={() => setPinOpen(false)} onSuccess={() => setPinOpen(false)} />
     </div>
   )
 }
 
+function RelationName({
+  personId,
+  label,
+  canEdit,
+  onEdit,
+}: {
+  personId: string
+  label: string
+  canEdit: boolean
+  onEdit: () => void
+}) {
+  if (canEdit) {
+    return (
+      <button type="button" className="relation-chip" onClick={onEdit}>
+        {label}
+      </button>
+    )
+  }
+  return <Link to={`/persona/${personId}`}>{label}</Link>
+}
+
 function RelationRow({
   label,
   people,
+  canEdit,
+  onEdit,
 }: {
   label: string
   people: { id: string; firstName: string; lastName: string }[]
+  canEdit: boolean
+  onEdit: (id: string) => void
 }) {
   if (!people.length) return null
+  const single = canEdit && people.length === 1
   return (
-    <div className="relation-row">
+    <div
+      className={`relation-row ${canEdit ? 'is-editable' : ''}`}
+      onClick={single ? () => onEdit(people[0].id) : undefined}
+    >
       <span>{label}</span>
       <div>
         {people.map((item) => (
-          <Link key={item.id} to={`/persona/${item.id}`}>
-            {item.firstName} {item.lastName}
-          </Link>
+          <RelationName
+            key={item.id}
+            personId={item.id}
+            label={`${item.firstName} ${item.lastName}`.trim()}
+            canEdit={canEdit}
+            onEdit={() => onEdit(item.id)}
+          />
         ))}
       </div>
     </div>
@@ -257,25 +336,39 @@ function RelationRow({
 function ParentRow({
   data,
   personId,
+  canEdit,
+  onEdit,
 }: {
   data: FamilyData
   personId: string
+  canEdit: boolean
+  onEdit: (target: RelationEditTarget) => void
 }) {
   const links = data.parentLinks.filter((link) => link.childId === personId)
   const missing = Math.max(0, 2 - links.length)
   if (!links.length && missing === 0) return null
+  const single = canEdit && links.length === 1
   return (
-    <div className="relation-row">
+    <div
+      className={`relation-row ${canEdit ? 'is-editable' : ''}`}
+      onClick={single ? () => onEdit({ type: 'parent', linkIds: [links[0].id] }) : undefined}
+    >
       <span>Padres</span>
       <div>
         {links.map((link) => {
           const parent = data.people.find((item) => item.id === link.parentId)
           if (!parent) return null
+          const label = `${parent.firstName} ${parent.lastName}${
+            link.kind !== 'biological' ? ` · ${parentKindLabel(link.kind)}` : ''
+          }`
           return (
-            <Link key={link.parentId} to={`/persona/${parent.id}`}>
-              {parent.firstName} {parent.lastName}
-              {link.kind !== 'biological' ? ` · ${parentKindLabel(link.kind)}` : ''}
-            </Link>
+            <RelationName
+              key={link.parentId}
+              personId={parent.id}
+              label={label}
+              canEdit={canEdit}
+              onEdit={() => onEdit({ type: 'parent', linkIds: [link.id] })}
+            />
           )
         })}
         {missing > 0 ? (
@@ -291,24 +384,38 @@ function ParentRow({
 function ChildRow({
   data,
   personId,
+  canEdit,
+  onEdit,
 }: {
   data: FamilyData
   personId: string
+  canEdit: boolean
+  onEdit: (target: RelationEditTarget) => void
 }) {
   const links = data.parentLinks.filter((link) => link.parentId === personId)
   if (!links.length) return null
+  const single = canEdit && links.length === 1
   return (
-    <div className="relation-row">
+    <div
+      className={`relation-row ${canEdit ? 'is-editable' : ''}`}
+      onClick={single ? () => onEdit({ type: 'parent', linkIds: [links[0].id] }) : undefined}
+    >
       <span>Hijos</span>
       <div>
         {links.map((link) => {
           const child = data.people.find((item) => item.id === link.childId)
           if (!child) return null
+          const label = `${child.firstName} ${child.lastName}${
+            link.kind !== 'biological' ? ` · ${parentKindLabel(link.kind)}` : ''
+          }`
           return (
-            <Link key={link.childId} to={`/persona/${child.id}`}>
-              {child.firstName} {child.lastName}
-              {link.kind !== 'biological' ? ` · ${parentKindLabel(link.kind)}` : ''}
-            </Link>
+            <RelationName
+              key={link.childId}
+              personId={child.id}
+              label={label}
+              canEdit={canEdit}
+              onEdit={() => onEdit({ type: 'parent', linkIds: [link.id] })}
+            />
           )
         })}
       </div>
@@ -389,6 +496,9 @@ function RelationSheet({
                   <option value="step">{parentKindLabel('step')}</option>
                 </select>
               </label>
+            ) : null}
+            {role === 'hermano' ? (
+              <p className="muted">Si uno tiene padres, el otro los hereda. Después se pueden cambiar.</p>
             ) : null}
             {role === 'pareja' ? (
               <label>

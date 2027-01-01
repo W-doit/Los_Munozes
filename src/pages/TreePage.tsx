@@ -1,11 +1,17 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { AdminStatus } from '../components/AdminStatus'
+import { FamilyGlobe } from '../components/FamilyGlobe'
 import { FamilyMap } from '../components/FamilyMap'
+import { FamilyUnits } from '../components/FamilyUnits'
 import { InstallButton } from '../components/InstallButton'
 import { PhotoSheet, StorySheet } from '../components/MediaSheets'
 import { PersonForm } from '../components/PersonForm'
 import { PinModal } from '../components/PinModal'
+import { RelationEditor, type RelationEditTarget } from '../components/RelationEditor'
 import { TreeCanvas } from '../components/TreeCanvas'
+import { UnknownParentSheet } from '../components/UnknownParentSheet'
+import type { UnknownParent } from '../lib/layout'
 import { useFamily } from '../context/FamilyContext'
 import { useSession } from '../context/SessionContext'
 
@@ -13,11 +19,15 @@ type EditAction = 'menu' | 'add-person' | 'photo' | 'story' | null
 
 export function TreePage() {
   const navigate = useNavigate()
-  const { data, loading, addPhoto, addStory } = useFamily()
-  const { canEdit } = useSession()
+  const { data, loading, addPhoto, addStory, saveNodePositions } = useFamily()
+  const { canEdit, admin } = useSession()
   const [pinOpen, setPinOpen] = useState(false)
   const [action, setAction] = useState<EditAction>(null)
-  const [view, setView] = useState<'tree' | 'map'>('tree')
+  const [view, setView] = useState<'tree' | 'globe' | 'map' | 'families'>('tree')
+  const [editingRelation, setEditingRelation] = useState<RelationEditTarget | null>(null)
+  const [editingPersonId, setEditingPersonId] = useState<string | null>(null)
+  const [editingUnknown, setEditingUnknown] = useState<UnknownParent | null>(null)
+  const editingPerson = data.people.find((person) => person.id === editingPersonId)
 
   function requestEdit() {
     if (canEdit) {
@@ -28,7 +38,7 @@ export function TreePage() {
   }
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${view === 'globe' || view === 'families' ? 'is-wide' : ''}`}>
       <header className="topbar">
         <div className="brand">
           <img className="brand-logo" src="/logo.png" alt="" />
@@ -73,7 +83,7 @@ export function TreePage() {
 
       <div className="status-row">
         <span>{data.people.length} personas</span>
-        {canEdit ? <span className="pill">Modo edición</span> : null}
+        {canEdit ? <AdminStatus /> : null}
       </div>
 
       {loading ? (
@@ -93,15 +103,42 @@ export function TreePage() {
             <button type="button" className={view === 'tree' ? 'active' : ''} onClick={() => setView('tree')}>
               Árbol
             </button>
+            <button type="button" className={view === 'globe' ? 'active' : ''} onClick={() => setView('globe')}>
+              3D
+            </button>
             <button type="button" className={view === 'map' ? 'active' : ''} onClick={() => setView('map')}>
               Mapa
             </button>
+            <button type="button" className={view === 'families' ? 'active' : ''} onClick={() => setView('families')}>
+              Familias
+            </button>
           </div>
           {view === 'tree' ? (
-            <TreeCanvas data={data} onSelect={(id) => navigate(`/persona/${id}`)} />
-          ) : (
-            <FamilyMap data={data} onSelect={(id) => navigate(`/persona/${id}`)} />
-          )}
+            <TreeCanvas
+              data={data}
+              canEdit={canEdit}
+              canDragNodes={admin}
+              onSelect={(id) => navigate(`/persona/${id}`)}
+              onEditRelation={setEditingRelation}
+              onEditPerson={setEditingPersonId}
+              onEditUnknownParent={setEditingUnknown}
+              onMoveNodes={(positions) => {
+                void saveNodePositions(positions)
+              }}
+            />
+          ) : null}
+          {view === 'globe' ? <FamilyGlobe data={data} onSelect={(id) => navigate(`/persona/${id}`)} /> : null}
+          {view === 'map' ? <FamilyMap data={data} onSelect={(id) => navigate(`/persona/${id}`)} /> : null}
+          {view === 'families' ? (
+            <FamilyUnits
+              data={data}
+              canEdit={canEdit}
+              onSelect={(id) => navigate(`/persona/${id}`)}
+              onEditRelation={setEditingRelation}
+              onEditPerson={setEditingPersonId}
+              onEditUnknownParent={setEditingUnknown}
+            />
+          ) : null}
         </>
       )}
 
@@ -135,6 +172,31 @@ export function TreePage() {
           onClose={() => setAction(null)}
           onSave={addStory}
         />
+      ) : null}
+
+      {editingRelation ? (
+        <RelationEditor
+          key={JSON.stringify(editingRelation)}
+          target={editingRelation}
+          onClose={() => setEditingRelation(null)}
+        />
+      ) : null}
+
+      {editingPerson ? (
+        <div className="sheet-backdrop" onClick={() => setEditingPersonId(null)}>
+          <div className="sheet" onClick={(event) => event.stopPropagation()}>
+            <h2>Editar persona</h2>
+            <PersonForm
+              person={editingPerson}
+              onCancel={() => setEditingPersonId(null)}
+              onSaved={() => setEditingPersonId(null)}
+            />
+          </div>
+        </div>
+      ) : null}
+
+      {editingUnknown ? (
+        <UnknownParentSheet placeholder={editingUnknown} onClose={() => setEditingUnknown(null)} />
       ) : null}
 
       <PinModal

@@ -35,7 +35,7 @@ export function AdminPage() {
         <form className="modal static" onSubmit={submit}>
           <p className="eyebrow">Administración</p>
           <h1>Entrar</h1>
-          <p className="muted">Solo el administrador puede borrar personas, fotos o historias.</p>
+          <p className="muted">El administrador puede editar el árbol y borrar personas, fotos o historias.</p>
           <label>
             Correo
             <input
@@ -75,7 +75,7 @@ export function AdminPage() {
       </header>
       <section className="admin-panel">
         <h1>Borrar contenido</h1>
-        <p className="muted">Esta zona solo elimina. Para añadir o cambiar datos usad Editar en el árbol.</p>
+        <p className="muted">Desde el árbol ya podéis editar personas, burbujas de padres y relaciones. Aquí solo se borra.</p>
 
         <h2>Personas</h2>
         {data.people.length === 0 ? <p className="muted">No hay personas.</p> : null}

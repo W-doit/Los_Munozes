@@ -20,8 +20,9 @@ interface SessionContextValue {
 const SessionContext = createContext<SessionContextValue | null>(null)
 
 export function SessionProvider({ children }: { children: ReactNode }) {
-  const [canEdit, setCanEdit] = useState(isEditUnlocked)
+  const [editUnlocked, setEditUnlocked] = useState(isEditUnlocked)
   const [admin, setAdmin] = useState(isAdmin)
+  const canEdit = editUnlocked || admin
 
   const value = useMemo<SessionContextValue>(
     () => ({
@@ -29,12 +30,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       admin,
       async unlock(pin) {
         const ok = await unlockEdit(pin)
-        if (ok) setCanEdit(true)
+        if (ok) setEditUnlocked(true)
         return ok
       },
       lock() {
         lockEdit()
-        setCanEdit(false)
+        setEditUnlocked(false)
       },
       async login(email, password) {
         const ok = await loginAdmin(email, password)

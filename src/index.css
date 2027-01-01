@@ -72,6 +72,10 @@ h3 {
   margin: 0 auto;
 }
 
+.app-shell.is-wide {
+  max-width: 1180px;
+}
+
 .topbar {
   display: flex;
   align-items: center;
@@ -188,6 +192,28 @@ h3 {
   font-weight: 600;
 }
 
+.pill.admin {
+  background: #1f6f78;
+  color: white;
+}
+
+.admin-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.admin-status .btn {
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+.admin-hint {
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .btn {
   border: 0;
   border-radius: 999px;
@@ -287,6 +313,31 @@ h3 {
   stroke-dasharray: 4 5;
 }
 
+.link-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 18;
+  stroke-linecap: round;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+
+.link-edit {
+  position: absolute;
+  z-index: 3;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: white;
+  color: var(--accent-ink);
+  box-shadow: 0 4px 12px rgba(20, 28, 36, 0.12);
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1;
+  padding: 0;
+}
+
 .tree-node {
   position: absolute;
   display: flex;
@@ -319,9 +370,76 @@ h3 {
   filter: grayscale(0.25);
 }
 
+.tree-node-wrap {
+  position: absolute;
+}
+
+.tree-viewport.can-drag-nodes .node-drag,
+.tree-viewport.can-drag-nodes .tree-node-wrap.is-draggable,
+.tree-viewport.can-drag-nodes .unknown-parent.is-draggable {
+  cursor: grab;
+}
+
+.tree-viewport.can-drag-nodes .tree-node-wrap.is-draggable:active,
+.tree-viewport.can-drag-nodes .unknown-parent.is-draggable:active {
+  cursor: grabbing;
+}
+
+.unknown-parent.is-draggable {
+  pointer-events: auto;
+}
+
 .unknown-parent {
   cursor: default;
   pointer-events: none;
+}
+
+.unknown-parent.is-editable {
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.node-drag {
+  position: absolute;
+  z-index: 4;
+  left: 50%;
+  top: 39px;
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 2px solid white;
+  background: var(--accent);
+  color: white;
+  box-shadow: 0 8px 18px rgba(31, 111, 120, 0.35);
+  font-size: 20px;
+  line-height: 1;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.tree-node-wrap.is-dragging .tree-node,
+.unknown-parent.is-dragging {
+  filter: drop-shadow(0 12px 16px rgba(20, 28, 36, 0.22));
+}
+
+.node-edit {
+  position: absolute;
+  z-index: 3;
+  top: 0;
+  right: 8px;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: white;
+  color: var(--accent-ink);
+  box-shadow: 0 4px 12px rgba(20, 28, 36, 0.12);
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1;
+  padding: 0;
 }
 
 .tree-node .unknown-mark {
@@ -446,12 +564,57 @@ h3 {
   font-size: 13px;
 }
 
-.relation-row a {
+.relation-row a,
+.relation-chip {
   display: inline-block;
   margin: 0 8px 4px 0;
   color: var(--accent-ink);
   text-decoration: none;
   font-weight: 600;
+}
+
+.relation-chip {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 4px 10px;
+  background: #f7fafb;
+  cursor: pointer;
+}
+
+.relation-row.is-editable {
+  box-shadow: inset 0 0 0 1px rgba(31, 111, 120, 0.12);
+  cursor: pointer;
+}
+
+.relation-edit-stack {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 14px 12px;
+  background: #f7fafb;
+  border-radius: 18px;
+  text-align: center;
+}
+
+.relation-edit-stack label {
+  width: min(280px, 100%);
+  text-align: left;
+}
+
+.relation-edit-person {
+  margin: 0;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.relation-edit-kind {
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: white;
+  border: 1px solid var(--line);
+  color: var(--accent-ink);
+  font-weight: 700;
 }
 
 .relation-row .unknown-parent-label {
@@ -728,6 +891,99 @@ select {
 
 .view-toggle {
   margin-bottom: 12px;
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.view-toggle button {
+  padding: 10px 6px;
+  font-size: 14px;
+}
+
+.globe-block,
+.families-block {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.globe-viewport {
+  position: relative;
+  flex: 1;
+  min-height: 62dvh;
+  overflow: hidden;
+  border-radius: 28px;
+  background: #071014;
+  box-shadow: var(--shadow);
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+
+.globe-viewport:active {
+  cursor: grabbing;
+}
+
+.family-globe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 62dvh;
+}
+
+.globe-caption {
+  position: absolute;
+  left: 16px;
+  right: 72px;
+  bottom: 16px;
+  padding: 10px 14px;
+  border-radius: 999px;
+  background: rgba(7, 16, 20, 0.62);
+  color: #f4f7f6;
+  font-size: 13px;
+  letter-spacing: 0.01em;
+  pointer-events: none;
+}
+
+.globe-viewport .zoom-controls button {
+  background: rgba(255, 255, 255, 0.92);
+}
+
+.family-picker {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 8px;
+  margin-bottom: 10px;
+}
+
+.family-picker button {
+  flex: 0 0 auto;
+  border: 0;
+  border-radius: 999px;
+  padding: 8px 14px;
+  background: #e9eef2;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.family-picker button.active {
+  background: var(--accent);
+  color: white;
+  font-weight: 600;
+}
+
+.family-heading {
+  margin-bottom: 12px;
+}
+
+.family-heading h2 {
+  font-size: 28px;
+}
+
+.family-heading p:last-child {
+  margin: 6px 0 0;
+  color: var(--muted);
 }
 
 .map-block {
@@ -896,7 +1152,9 @@ select {
 
   .tree-viewport,
   .map-viewport,
-  .family-map {
+  .family-map,
+  .globe-viewport,
+  .family-globe {
     min-height: 58dvh;
   }
 }
@@ -908,7 +1166,9 @@ select {
 
   .tree-viewport,
   .map-viewport,
-  .family-map {
+  .family-map,
+  .globe-viewport,
+  .family-globe {
     min-height: 70dvh;
   }
 }

@@ -7,15 +7,27 @@ import {
   type PointerEvent,
   type WheelEvent,
 } from 'react'
-import { AVATAR, layoutFamily, NODE_H, NODE_W } from '../lib/layout'
+import {
+  AVATAR,
+  layoutFamily,
+  NODE_H,
+  NODE_W,
+  positionsFromLayout,
+  type TreeLayout,
+  type TreeLink,
+  type TreeRelation,
+  type UnknownParent,
+} from '../lib/layout'
 import { lifespan } from '../lib/names'
-import type { FamilyData, Person } from '../types'
+import type { FamilyData, NodePosition, Person } from '../types'
 import { Avatar } from './Avatar'
+import type { RelationEditTarget } from './RelationEditor'
 
 const MIN_SCALE = 0.12
 const MAX_SCALE = 2.4
 const PHONE_WIDTH = 800
 const DRAG_SLOP = 10
+const NODE_DRAG_SLOP = 4
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value))
@@ -42,14 +54,74 @@ function isMariaPilarLopez(person: Person) {
   return first.includes('maria') && first.includes('pilar') && last.includes('lopez') && !last.includes('camacho')
 }
 
+function relationTarget(relation: TreeRelation, data: FamilyData): RelationEditTarget | null {
+  if (relation.type === 'partner') return { type: 'partner', linkId: relation.linkId }
+  if (relation.type === 'sibling') {
+    return { type: 'sibling', personAId: relation.personAId, personBId: relation.personBId }
+  }
+  const linkIds = data.parentLinks
+    .filter((link) => link.childId === relation.childId && relation.parentIds.includes(link.parentId))
+    .map((link) => link.id)
+  return linkIds.length ? { type: 'parent', linkIds } : null
+}
+
+function DragHandle({ scale }: { scale: number }) {
+  return (
+    <span
+      className="node-drag"
+      style={{ transform: `translate(-50%, -50%) scale(${1 / scale})` }}
+      aria-hidden
+    >
+      ✥
+    </span>
+  )
+}
+
+function linkEditPoint(link: TreeLink) {
+  if (link.points && link.points.length >= 2) {
+    const mid = link.points[Math.floor(link.points.length / 2)]
+    const prev = link.points[Math.floor(link.points.length / 2) - 1] ?? mid
+    return { x: (prev.x + mid.x) / 2, y: (prev.y + mid.y) / 2 }
+  }
+  if (link.kind === 'descent') {
+    return {
+      x: (link.x1 + link.x2) / 2,
+      y: link.my ?? (link.y1 + link.y2) / 2,
+    }
+  }
+  return {
+    x: (link.x1 + link.x2) / 2,
+    y: (link.y1 + link.y2) / 2,
+  }
+}
+
 export function TreeCanvas({
   data,
+  canEdit = false,
+  canDragNodes = false,
   onSelect,
+  onEditRelation,
+  onEditPerson,
+  onEditUnknownParent,
+  onMoveNodes,
 }: {
   data: FamilyData
+  canEdit?: boolean
+  canDragNodes?: boolean
   onSelect: (id: string) => void
+  onEditRelation?: (target: RelationEditTarget) => void
+  onEditPerson?: (id: string) => void
+  onEditUnknownParent?: (placeholder: UnknownParent) => void
+  onMoveNodes?: (positions: Record<string, NodePosition>) => void
 }) {
-  const layout = useMemo(() => layoutFamily(data), [data])
+  const [draftPositions, setDraftPositions] = useState<Record<string, NodePosition> | null>(null)
+  const draftRef = useRef<Record<string, NodePosition> | null>(null)
+  const layout = useMemo(
+    () => layoutFamily(data, draftPositions ?? undefined),
+    [data, draftPositions],
+  )
+  const layoutRef = useRef(layout)
+  layoutRef.current = layout
   const viewportRef = useRef<HTMLDivElement>(null)
   const [scale, setScale] = useState(1)
   const [offset, setOffset] = useState({ x: 24, y: 24 })
@@ -57,9 +129,21 @@ export function TreeCanvas({
   const pointers = useRef(new Map<number, { x: number; y: number }>())
   const pan = useRef<{ x: number; y: number; ox: number; oy: number; moved: boolean } | null>(null)
   const pinch = useRef<{ dist: number; scale: number; stageX: number; stageY: number } | null>(null)
+  const nodeDrag = useRef<{
+    id: string
+    startX: number
+    startY: number
+    origX: number
+    origY: number
+    base: Record<string, NodePosition>
+    moved: boolean
+  } | null>(null)
+  const [draggingId, setDraggingId] = useState('')
   const suppressClick = useRef(false)
   const adjusted = useRef(false)
   const framedMode = useRef('')
+  const peopleCount = data.people.length
+  const frameTreeRef = useRef<() => void>(() => undefined)
 
   const commit = useCallback((nextScale: number, x: number, y: number) => {
     viewRef.current = { scale: nextScale, x, y }
@@ -134,17 +218,32 @@ export function TreeCanvas({
     if (mode === 'phone') focusMainFamily()
     else fitTree()
   }, [fitTree, focusMainFamily])
+  frameTreeRef.current = frameTree
+
+  useEffect(() => {
+    if (!draftPositions) return
+    const saved = data.nodePositions ?? {}
+    const same = Object.keys(draftPositions).every((id) => {
+      const current = saved[id]
+      const draft = draftPositions[id]
+      return current && draft && current.x === draft.x && current.y === draft.y
+    })
+    if (same) {
+      draftRef.current = null
+      setDraftPositions(null)
+    }
+  }, [data.nodePositions, draftPositions])
 
   useEffect(() => {
     const viewport = viewportRef.current
     if (!viewport) return
     adjusted.current = false
     framedMode.current = ''
-    frameTree()
-    const observer = new ResizeObserver(() => frameTree())
+    frameTreeRef.current()
+    const observer = new ResizeObserver(() => frameTreeRef.current())
     observer.observe(viewport)
     return () => observer.disconnect()
-  }, [frameTree])
+  }, [peopleCount])
 
   function zoomAt(clientX: number, clientY: number, nextScale: number) {
     const viewport = viewportRef.current
@@ -204,15 +303,50 @@ export function TreeCanvas({
       stageY: (py - current.y) / current.scale,
     }
     pan.current = null
+    nodeDrag.current = null
+    setDraggingId('')
     suppressClick.current = true
     adjusted.current = true
   }
 
+  function nodePosition(layoutValue: TreeLayout, id: string) {
+    const person = layoutValue.nodes.find((node) => node.person.id === id)
+    if (person) return { x: person.x, y: person.y }
+    const placeholder = layoutValue.placeholders.find((node) => node.id === id)
+    return placeholder ? { x: placeholder.x, y: placeholder.y } : null
+  }
+
   function onPointerDown(event: PointerEvent<HTMLDivElement>) {
-    if ((event.target as HTMLElement).closest('.zoom-controls')) return
+    if ((event.target as HTMLElement).closest('.zoom-controls, .link-edit, .node-edit')) return
     const viewport = viewportRef.current
     if (!viewport) return
     pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
+
+    if (pointers.current.size === 2) {
+      startPinch()
+      return
+    }
+
+    const nodeEl = (event.target as HTMLElement).closest<HTMLElement>('[data-node-id]')
+    const nodeId = nodeEl?.dataset.nodeId
+    if (canDragNodes && nodeId && pointers.current.size === 1) {
+      const origin = nodePosition(layoutRef.current, nodeId)
+      if (origin) {
+        nodeDrag.current = {
+          id: nodeId,
+          startX: event.clientX,
+          startY: event.clientY,
+          origX: origin.x,
+          origY: origin.y,
+          base: positionsFromLayout(layoutRef.current),
+          moved: false,
+        }
+        pan.current = null
+        pinch.current = null
+        capturePointer(event.pointerId)
+        return
+      }
+    }
 
     if (pointers.current.size === 1) {
       pan.current = {
@@ -223,10 +357,7 @@ export function TreeCanvas({
         moved: false,
       }
       pinch.current = null
-      return
     }
-
-    if (pointers.current.size === 2) startPinch()
   }
 
   function onPointerMove(event: PointerEvent<HTMLDivElement>) {
@@ -242,6 +373,29 @@ export function TreeCanvas({
       const px = mid.x - rect.left
       const py = mid.y - rect.top
       commit(nextScale, px - pinch.current.stageX * nextScale, py - pinch.current.stageY * nextScale)
+      return
+    }
+
+    const movingNode = nodeDrag.current
+    if (movingNode && !pinch.current) {
+      const dx = event.clientX - movingNode.startX
+      const dy = event.clientY - movingNode.startY
+      if (!movingNode.moved && Math.hypot(dx, dy) < NODE_DRAG_SLOP) return
+      movingNode.moved = true
+      suppressClick.current = true
+      setDraggingId(movingNode.id)
+      adjusted.current = true
+      capturePointer(event.pointerId)
+      const scaleValue = viewRef.current.scale
+      const next = {
+        ...movingNode.base,
+        [movingNode.id]: {
+          x: Math.max(8, movingNode.origX + dx / scaleValue),
+          y: Math.max(8, movingNode.origY + dy / scaleValue),
+        },
+      }
+      draftRef.current = next
+      setDraftPositions(next)
       return
     }
 
@@ -277,9 +431,23 @@ export function TreeCanvas({
       return
     }
 
-    const moved = Boolean(pan.current?.moved || pinch.current)
+    const movingNode = nodeDrag.current
+    const moved = Boolean(pan.current?.moved || pinch.current || movingNode?.moved)
+    if (movingNode?.moved) {
+      const scaleValue = viewRef.current.scale
+      const next = draftRef.current ?? {
+        ...movingNode.base,
+        [movingNode.id]: {
+          x: Math.max(8, movingNode.origX + (event.clientX - movingNode.startX) / scaleValue),
+          y: Math.max(8, movingNode.origY + (event.clientY - movingNode.startY) / scaleValue),
+        },
+      }
+      onMoveNodes?.(next)
+    }
     pan.current = null
     pinch.current = null
+    nodeDrag.current = null
+    setDraggingId('')
     suppressClick.current = moved
     window.setTimeout(() => {
       suppressClick.current = false
@@ -295,7 +463,7 @@ export function TreeCanvas({
   return (
     <div
       ref={viewportRef}
-      className="tree-viewport"
+      className={`tree-viewport ${canDragNodes ? 'can-drag-nodes' : ''} ${draggingId ? 'is-node-dragging' : ''}`}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
@@ -330,63 +498,133 @@ export function TreeCanvas({
       >
         <svg className="tree-links" width={layout.width} height={layout.height}>
           {layout.links.map((link) => {
-            if (link.kind === 'descent') {
-              const midY = link.my ?? (link.y1 + link.y2) / 2
-              return (
-                <path
-                  key={link.id}
-                  d={`M ${link.x1} ${link.y1} L ${link.x1} ${midY} L ${link.x2} ${midY} L ${link.x2} ${link.y2}`}
-                  className="link-descent"
-                />
-              )
+            const target = canEdit && link.relation ? relationTarget(link.relation, data) : null
+            const openEditor = () => {
+              if (!target || suppressClick.current) return
+              onEditRelation?.(target)
             }
+            const d = link.points?.length
+              ? link.points.map((point, index) => `${index ? 'L' : 'M'} ${point.x} ${point.y}`).join(' ')
+              : link.kind === 'descent'
+                ? `M ${link.x1} ${link.y1} L ${link.x1} ${link.my ?? (link.y1 + link.y2) / 2} L ${link.x2} ${link.my ?? (link.y1 + link.y2) / 2} L ${link.x2} ${link.y2}`
+                : `M ${link.x1} ${link.y1} L ${link.x2} ${link.y2}`
+            const className =
+              link.kind === 'descent' ? 'link-descent' : link.kind === 'partner' ? 'link-partner' : 'link-sibling'
             return (
-              <line
-                key={link.id}
-                x1={link.x1}
-                y1={link.y1}
-                x2={link.x2}
-                y2={link.y2}
-                className={link.kind === 'partner' ? 'link-partner' : 'link-sibling'}
-              />
+              <g key={link.id}>
+                <path d={d} className={className} />
+                {target ? <path d={d} className="link-hit" onClick={openEditor} /> : null}
+              </g>
             )
           })}
         </svg>
-        {layout.placeholders.map((node) => (
-          <div
-            key={node.id}
-            className="tree-node unknown-parent"
-            style={{ left: node.x, top: node.y, width: NODE_W, height: NODE_H }}
-            aria-label="Padres desconocidos"
-          >
-            <span className="unknown-mark">?</span>
-            <strong>Por completar</strong>
-            <span>Padres</span>
-          </div>
-        ))}
-        {layout.nodes.map((node) => (
-          <button
-            key={node.person.id}
-            type="button"
-            className={`tree-node ${node.person.deathDate ? 'is-deceased' : ''}`}
-            style={{ left: node.x, top: node.y, width: NODE_W, height: NODE_H }}
-            onClick={(event) => {
-              if (suppressClick.current) {
-                event.preventDefault()
+        {canEdit
+          ? layout.links.map((link) => {
+              if (!link.relation) return null
+              const target = relationTarget(link.relation, data)
+              if (!target) return null
+              const point = linkEditPoint(link)
+              return (
+                <button
+                  key={`edit-${link.id}`}
+                  type="button"
+                  className="link-edit"
+                  style={{
+                    left: point.x,
+                    top: point.y,
+                    transform: `translate(-50%, -50%) scale(${1 / scale})`,
+                  }}
+                  aria-label="Editar relación"
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    if (suppressClick.current) return
+                    onEditRelation?.(target)
+                  }}
+                >
+                  ✎
+                </button>
+              )
+            })
+          : null}
+        {layout.placeholders.map((node) =>
+          canEdit ? (
+            <button
+              key={node.id}
+              type="button"
+              data-node-id={node.id}
+              className={`tree-node unknown-parent is-editable ${canDragNodes ? 'is-draggable' : ''} ${draggingId === node.id ? 'is-dragging' : ''}`}
+              style={{ left: node.x, top: node.y, width: NODE_W, height: NODE_H }}
+              aria-label="Completar padres"
+              onClick={(event) => {
                 event.stopPropagation()
-                suppressClick.current = false
-                return
-              }
-              onSelect(node.person.id)
-            }}
+                if (suppressClick.current) return
+                onEditUnknownParent?.(node)
+              }}
+            >
+              <span className="unknown-mark">?</span>
+              <strong>Por completar</strong>
+              <span>Padres</span>
+              {canDragNodes ? <DragHandle scale={scale} /> : null}
+            </button>
+          ) : (
+            <div
+              key={node.id}
+              data-node-id={canDragNodes ? node.id : undefined}
+              className={`tree-node unknown-parent ${canDragNodes ? 'is-draggable' : ''} ${draggingId === node.id ? 'is-dragging' : ''}`}
+              style={{ left: node.x, top: node.y, width: NODE_W, height: NODE_H }}
+              aria-label="Padres desconocidos"
+            >
+              <span className="unknown-mark">?</span>
+              <strong>Por completar</strong>
+              <span>Padres</span>
+              {canDragNodes ? <DragHandle scale={scale} /> : null}
+            </div>
+          ),
+        )}
+        {layout.nodes.map((node) => (
+          <div
+            key={node.person.id}
+            className={`tree-node-wrap ${canDragNodes ? 'is-draggable' : ''} ${draggingId === node.person.id ? 'is-dragging' : ''}`}
+            data-node-id={node.person.id}
+            style={{ left: node.x, top: node.y, width: NODE_W, height: NODE_H }}
           >
-            <Avatar person={node.person} size={AVATAR} />
-            <strong>
-              {node.person.firstName}
-              {node.person.lastName ? ` ${node.person.lastName}` : ''}
-            </strong>
-            <span>{lifespan(node.person)}</span>
-          </button>
+            <button
+              type="button"
+              className={`tree-node ${node.person.deathDate ? 'is-deceased' : ''}`}
+              style={{ left: 0, top: 0, width: NODE_W, height: NODE_H }}
+              onClick={(event) => {
+                if (suppressClick.current) {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  suppressClick.current = false
+                  return
+                }
+                onSelect(node.person.id)
+              }}
+            >
+              <Avatar person={node.person} size={AVATAR} />
+              <strong>
+                {node.person.firstName}
+                {node.person.lastName ? ` ${node.person.lastName}` : ''}
+              </strong>
+              <span>{lifespan(node.person)}</span>
+            </button>
+            {canDragNodes ? <DragHandle scale={scale} /> : null}
+            {canEdit ? (
+              <button
+                type="button"
+                className="node-edit"
+                aria-label={`Editar a ${node.person.firstName}`}
+                onClick={(event) => {
+                  event.stopPropagation()
+                  if (suppressClick.current) return
+                  onEditPerson?.(node.person.id)
+                }}
+              >
+                ✎
+              </button>
+            ) : null}
+          </div>
         ))}
       </div>
     </div>
